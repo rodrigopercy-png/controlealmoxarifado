@@ -103,6 +103,16 @@ CREATE POLICY tenant_isolation_audit ON audit_logs
   );
 
 -- ------------------------------------------------------------
+-- 4b. session_tokens: nao e' tenant-scoped (e' user-scoped), entao nao
+--     recebe policy de RLS por tenant. Protecao aqui e' a nivel de
+--     aplicacao (AuthService so consulta pelo jti do proprio cookie) e a
+--     coluna refresh_token_hash nunca guarda o valor em texto puro.
+--     UPDATE e' necessario para marcar revoked_at, mas DELETE fica restrito
+--     (historico de sessao ajuda a auditar tentativas de replay/anomalias).
+-- ------------------------------------------------------------
+REVOKE DELETE ON session_tokens FROM app_role;
+
+-- ------------------------------------------------------------
 -- 5. Extensao usada para fuzzy match do catalogo global (OCR)
 -- ------------------------------------------------------------
 CREATE EXTENSION IF NOT EXISTS pg_trgm;

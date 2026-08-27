@@ -36,8 +36,10 @@ mkdir -p keys
 openssl genrsa -out keys/private.pem 2048
 openssl rsa -in keys/private.pem -pubout -out keys/public.pem
 
-# 4. Rodar migrations do Prisma
-npx prisma migrate dev
+# 4. Rodar migrations do Prisma (gera a migration real a partir do schema.prisma
+#    contra o seu banco - este repositorio nao inclui migrations pre-geradas
+#    porque elas precisam ser criadas contra uma instancia real do Postgres)
+npx prisma migrate dev --name init
 
 # 5. Aplicar as policies de RLS (fora do fluxo do Prisma)
 psql "$DATABASE_URL" -f prisma/sql/rls.sql
@@ -78,7 +80,7 @@ prisma/
 - [x] Fluxo de autenticação Google OAuth → JWT → cookies blindados
 - [x] Middleware de isolamento de tenant + Guards de RBAC/MFA
 - [x] Cadastro e ajuste de estoque com padrão de ledger
-- [ ] Tabela `session_tokens` para revogação de refresh tokens (TODO em `auth.service.ts`)
+- [x] Tabela `session_tokens` com hash (bcrypt) do refresh token, rotação (rotation-on-use) e revogação (`/auth/refresh`, `/auth/logout`, `/auth/logout-all`)
 - [ ] Integração real de OCR (Google Vision / Textract / Tesseract — decisão pendente)
 - [ ] Fila assíncrona (BullMQ + Redis) para envio de e-mails de alerta
 - [ ] Testes automatizados de isolamento de tenant (E2E)

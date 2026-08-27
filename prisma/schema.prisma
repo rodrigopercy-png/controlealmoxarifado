@@ -68,8 +68,31 @@ model User {
   movimentacoes   MovimentacaoEstoque[]
   auditLogs       AuditLog[]
   consentimentos  ConsentimentoUsuario[]
+  sessionTokens   SessionToken[]
 
   @@map("users")
+}
+
+// ------------------------------------------------------------
+// SESSAO - controle de refresh tokens (revogaveis)
+// ------------------------------------------------------------
+model SessionToken {
+  id                 String    @id @default(uuid())
+  jti                String    @unique @db.VarChar(36) // vincula ao claim jti do access_token (JWT)
+  userId             String    @map("user_id")
+  refreshTokenHash   String    @map("refresh_token_hash") @db.VarChar(255) // bcrypt hash, nunca texto puro
+  userAgent          String?   @map("user_agent")
+  ipOrigem           String?   @map("ip_origem")
+  expiresAt          DateTime  @map("expires_at")
+  revokedAt          DateTime? @map("revoked_at")
+  revokedReason       String?   @map("revoked_reason") @db.VarChar(100) // logout | rotation | anomaly | admin
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("session_tokens")
 }
 
 model Role {
