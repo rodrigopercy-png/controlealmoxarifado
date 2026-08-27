@@ -21,6 +21,12 @@ Sistema SaaS Multi-Tenant (B2B) de controle de estoque para peças automotivas d
 
 Ver documentação completa de arquitetura no histórico de planejamento do projeto.
 
+## Deploy
+
+Este projeto será publicado no **Google Cloud** (Cloud Run + Cloud SQL for PostgreSQL). Ver guia completo passo a passo em [`README-DEPLOY.md`](./README-DEPLOY.md). Arquivos já prontos:
+- `Dockerfile` — build multi-stage, imagem final enxuta e roda como usuário não-root
+- `cloudbuild.yaml` — pipeline de CI/CD (build → push no Artifact Registry → migrations → deploy no Cloud Run)
+
 ## Como rodar localmente
 
 ```bash
@@ -81,6 +87,9 @@ prisma/
 - [x] Middleware de isolamento de tenant + Guards de RBAC/MFA
 - [x] Cadastro e ajuste de estoque com padrão de ledger
 - [x] Tabela `session_tokens` com hash (bcrypt) do refresh token, rotação (rotation-on-use) e revogação (`/auth/refresh`, `/auth/logout`, `/auth/logout-all`)
+- [x] Arquivos de deploy para Google Cloud (Dockerfile, cloudbuild.yaml, guia passo a passo)
+- [ ] Projeto GCP criado e configurado (Cloud SQL, Artifact Registry, Secret Manager — ver `README-DEPLOY.md`)
+- [ ] Cloud Armor (WAF) + Load Balancer na frente do Cloud Run
 - [ ] Integração real de OCR (Google Vision / Textract / Tesseract — decisão pendente)
 - [ ] Fila assíncrona (BullMQ + Redis) para envio de e-mails de alerta
 - [ ] Testes automatizados de isolamento de tenant (E2E)

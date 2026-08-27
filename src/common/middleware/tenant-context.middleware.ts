@@ -58,8 +58,10 @@ export class TenantContextMiddleware implements NestMiddleware {
   }
 
   private getPublicKey(): string {
-    // Carregado do arquivo indicado em JWT_PUBLIC_KEY_PATH (ver JwtStrategy)
-    // Mantido simples aqui; producao deve usar um provider compartilhado.
+    const direct = process.env.JWT_PUBLIC_KEY;
+    if (direct) {
+      return direct.includes('\\n') ? direct.replace(/\\n/g, '\n') : direct;
+    }
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const fs = require('fs');
     return fs.readFileSync(

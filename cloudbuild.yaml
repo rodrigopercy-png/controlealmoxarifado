@@ -1,0 +1,73 @@
+# ============================================================
+# Cloud Build - ControleAlmoxarifado API
+# Gatilho sugerido: push na branch `main` do repositorio GitHub.
+#
+# Pre-requisitos a configurar UMA VEZ no projeto GCP (ver README-DEPLOY.md):
+#   - Artifact Registry (repositorio Docker) criado
+#   - Instancia Cloud SQL (Postgres) criada, com o script prisma/sql/rls.sql
+#     ja aplicado manualmente na primeira vez
+#   - Secrets no Secret Manager: DATABASE_URL, JWT_PRIVATE_KEY, JWT_PUBLIC_KEY,
+#     GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+#   - Service Account do Cloud Build com papeis:
+#       roles/run.admin, roles/iam.serviceAccountUser,
+#       roles/cloudsql.client, roles/secretmanager.secretAccessor
+# ============================================================
+
+substitutions:
+  _REGION: southamerica-east1
+  _REPO: controlealmoxarifado
+  _SERVICE: controlealmoxarifado-api
+  _CLOUDSQL_INSTANCE: "" # formato: PROJECT_ID:REGION:INSTANCE_NAME
+
+steps:
+  # 1. Build da imagem Docker (multi-stage, ver Dockerfile)
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - build
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA'
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest'
+      - '.'
+
+  # 2. Push da imagem para o Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - push
+      - '--all-tags'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}'
+
+  # 3. Roda as migrations do Prisma contra o Cloud SQL via socket,
+  #    usando a mesma imagem recem-buildada (garante que schema.prisma
+  #    aplicado eh exatamente o da imagem que vai subir).
+  - name: '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA'
+    id: run-migrations
+    entrypoint: 'npx'
+    args: ['prisma', 'migrate', 'deploy']
+    secretEnv: ['DATABASE_URL']
+
+  # 4. Deploy no Cloud Run
+  - name: 'gcr.io/google-cloud-sdk/slim'
+    args:
+      - run
+      - deploy
+      - '${_SERVICE}'
+      - '--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--add-cloudsql-instances=${_CLOUDSQL_INSTANCE}'
+      - '--set-secrets=DATABASE_URL=DATABASE_URL:latest,JWT_PRIVATE_KEY=JWT_PRIVATE_KEY:latest,JWT_PUBLIC_KEY=JWT_PUBLIC_KEY:latest,GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest'
+      - '--set-env-vars=NODE_ENV=production,COOKIE_SECURE=true'
+      - '--no-allow-unauthenticated' # trocar para --allow-unauthenticated so' se a API for publica sem Load Balancer/IAP na frente
+
+images:
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA'
+  - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:latest'
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/DATABASE_URL/versions/latest
+      env: DATABASE_URL
+
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+keys/
+*.pem
+.git
+.github
+coverage
+npm-debug.log*
+*.md
+.vscode
+.idea
