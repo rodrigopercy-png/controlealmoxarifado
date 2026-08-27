@@ -32,7 +32,9 @@ async function bootstrap() {
     }),
   );
 
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix('api', {
+    exclude: ['health/live', 'health/ready'],
+  });
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);

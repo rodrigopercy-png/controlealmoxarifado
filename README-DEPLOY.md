@@ -83,6 +83,9 @@ echo -n "postgresql://app_role:SENHA_FORTE_AQUI@localhost/controlealmoxarifado?h
 echo -n "SEU_GOOGLE_CLIENT_ID" | gcloud secrets create GOOGLE_CLIENT_ID --data-file=-
 echo -n "SEU_GOOGLE_CLIENT_SECRET" | gcloud secrets create GOOGLE_CLIENT_SECRET --data-file=-
 
+# Chave de criptografia do secret TOTP (MFA) em repouso
+openssl rand -hex 32 | gcloud secrets create MFA_ENCRYPTION_KEY --data-file=-
+
 # Limpar arquivos temporarios das chaves
 rm /tmp/private.pem /tmp/public.pem
 ```

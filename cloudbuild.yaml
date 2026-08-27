@@ -56,7 +56,7 @@ steps:
       - '--region=${_REGION}'
       - '--platform=managed'
       - '--add-cloudsql-instances=${_CLOUDSQL_INSTANCE}'
-      - '--set-secrets=DATABASE_URL=DATABASE_URL:latest,JWT_PRIVATE_KEY=JWT_PRIVATE_KEY:latest,JWT_PUBLIC_KEY=JWT_PUBLIC_KEY:latest,GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest'
+      - '--set-secrets=DATABASE_URL=DATABASE_URL:latest,JWT_PRIVATE_KEY=JWT_PRIVATE_KEY:latest,JWT_PUBLIC_KEY=JWT_PUBLIC_KEY:latest,GOOGLE_CLIENT_ID=GOOGLE_CLIENT_ID:latest,GOOGLE_CLIENT_SECRET=GOOGLE_CLIENT_SECRET:latest,MFA_ENCRYPTION_KEY=MFA_ENCRYPTION_KEY:latest'
       - '--set-env-vars=NODE_ENV=production,COOKIE_SECURE=true'
       - '--no-allow-unauthenticated' # trocar para --allow-unauthenticated so' se a API for publica sem Load Balancer/IAP na frente
 

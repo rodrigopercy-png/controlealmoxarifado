@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-build-test:
+    runs-on: ubuntu-latest
+
+    # Postgres de servico para os testes que precisam de banco real
+    # (isolamento de tenant via RLS nao pode ser validado com mocks).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app_role
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: controlealmoxarifado_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app_role"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: controlealmoxarifado_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Usada para migrations (precisa de privilegios de DDL amplos).
+      ADMIN_DATABASE_URL: postgresql://postgres:test_password@localhost:5432/controlealmoxarifado_test?schema=public
+      # Usada pela aplicacao/testes - role SEM bypass de RLS, para validar
+      # de verdade o isolamento de tenant (superuser ignoraria as policies).
+      DATABASE_URL: postgresql://app_role:test_password@localhost:5432/controlealmoxarifado_test?schema=public
+      JWT_PRIVATE_KEY_PATH: ./keys/private.pem
+      JWT_PUBLIC_KEY_PATH: ./keys/public.pem
+      MFA_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
+      GOOGLE_CLIENT_ID: test-client-id
+      COOKIE_SECURE: 'false'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar chaves RSA de teste (JWT)
+        run: |
+          mkdir -p keys
+          openssl genrsa -out keys/private.pem 2048
+          openssl rsa -in keys/private.pem -pubout -out keys/public.pem
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Gerar Prisma Client
+        run: npx prisma generate
+
+      - name: Aplicar migrations (via role admin)
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ env.ADMIN_DATABASE_URL }}
+
+      - name: Criar role de aplicação (app_role) sem bypass de RLS
+        run: |
+          psql "$ADMIN_DATABASE_URL" -c "
+            DO \$\$
+            BEGIN
+              IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'app_role') THEN
+                CREATE ROLE app_role LOGIN PASSWORD 'test_password';
+              END IF;
+            END
+            \$\$;
+          "
+
+      - name: Aplicar policies de RLS e grants (role app_role)
+        run: psql "$ADMIN_DATABASE_URL" -f prisma/sql/rls.sql
+
+      - name: Build
+        run: npm run build
+
+      - name: Testes unitários
+        run: npm test -- --ci
+
+      - name: Testes E2E (inclui isolamento de tenant, rodando como app_role)
+        run: npm run test:e2e -- --ci

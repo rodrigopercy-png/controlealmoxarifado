@@ -1,8 +1,10 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { OAuth2Client } from 'google-auth-library';
 import { v4 as uuidv4 } from 'uuid';
 import * as bcrypt from 'bcryptjs';
+import { authenticator } from 'otplib';
+import * as crypto from 'crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 
 interface IssuedTokens {
@@ -193,5 +195,121 @@ export class AuthService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date(), revokedReason: reason },
     });
+  }
+
+  // ============================================================
+  // MFA (TOTP) - obrigatorio para SUPER_ADMIN e TENANT_ADMIN
+  // ============================================================
+
+  /**
+   * Gera um novo secret TOTP para o usuario e o salva CRIPTOGRAFADO em
+   * repouso (AES-256-GCM com chave derivada de MFA_ENCRYPTION_KEY). O
+   * secret so fica com mfaEnabled=true apos a confirmacao em verifySetup().
+   * Retorna a otpauth:// URL para o frontend renderizar o QR code (evita
+   * depender de biblioteca de geracao de imagem no backend).
+   */
+  async setupMfa(userId: string): Promise<{ secret: string; otpauthUrl: string }> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+
+    const secret = authenticator.generateSecret();
+    const otpauthUrl = authenticator.keyuri(
+      user.email,
+      process.env.MFA_ISSUER ?? 'ControleAlmoxarifado',
+      secret,
+    );
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { mfaSecret: this.encryptSecret(secret), mfaEnabled: false },
+    });
+
+    return { secret, otpauthUrl };
+  }
+
+  /**
+   * Confirma o setup inicial: usuario informa o codigo de 6 digitos gerado
+   * pelo app autenticador a partir do secret retornado em setupMfa(). Se
+   * valido, habilita mfaEnabled=true definitivamente.
+   */
+  async confirmMfaSetup(userId: string, code: string): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+
+    if (!user.mfaSecret) {
+      throw new BadRequestException('Nenhum setup de MFA em andamento. Chame /auth/mfa/setup primeiro.');
+    }
+
+    const secret = this.decryptSecret(user.mfaSecret);
+    const valido = authenticator.check(code, secret);
+
+    if (!valido) {
+      throw new UnauthorizedException('Codigo MFA invalido.');
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { mfaEnabled: true },
+    });
+  }
+
+  /**
+   * Verificacao "step-up": usada quando uma acao sensivel exige MFA recente
+   * mesmo dentro de uma sessao ja autenticada (ver MfaGuard). Reemite os
+   * tokens com o claim mfa_verified=true, criando uma nova sessao.
+   */
+  async verifyMfaChallenge(
+    userId: string,
+    code: string,
+    claims: SessionClaims,
+    meta: { ip?: string; userAgent?: string },
+  ): Promise<IssuedTokens> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      throw new BadRequestException('MFA nao esta habilitado para este usuario.');
+    }
+
+    const secret = this.decryptSecret(user.mfaSecret);
+    const valido = authenticator.check(code, secret);
+
+    if (!valido) {
+      throw new UnauthorizedException('Codigo MFA invalido.');
+    }
+
+    return this.issueTokens({ ...claims, mfaVerified: true }, meta);
+  }
+
+  /**
+   * AES-256-GCM para o secret TOTP em repouso. MFA_ENCRYPTION_KEY deve ter
+   * 32 bytes (256 bits) - gerar com: openssl rand -hex 32
+   */
+  private encryptSecret(plain: string): string {
+    const key = this.getMfaEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return [iv.toString('hex'), authTag.toString('hex'), encrypted.toString('hex')].join(':');
+  }
+
+  private decryptSecret(stored: string): string {
+    const key = this.getMfaEncryptionKey();
+    const [ivHex, authTagHex, encryptedHex] = stored.split(':');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(encryptedHex, 'hex')),
+      decipher.final(),
+    ]);
+    return decrypted.toString('utf8');
+  }
+
+  private getMfaEncryptionKey(): Buffer {
+    const raw = process.env.MFA_ENCRYPTION_KEY;
+    if (!raw || raw.length !== 64) {
+      throw new Error(
+        'MFA_ENCRYPTION_KEY ausente ou invalida. Gerar 32 bytes com: openssl rand -hex 32',
+      );
+    }
+    return Buffer.from(raw, 'hex');
   }
 }

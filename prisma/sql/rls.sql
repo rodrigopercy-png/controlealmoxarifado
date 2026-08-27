@@ -16,7 +16,11 @@ BEGIN
 END
 $$;
 
-GRANT CONNECT ON DATABASE controlealmoxarifado TO app_role;
+DO $$
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO app_role', current_database());
+END
+$$;
 GRANT USAGE ON SCHEMA public TO app_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO app_role;

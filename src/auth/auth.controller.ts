@@ -10,6 +10,7 @@ import {
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { GoogleLoginDto } from './dto/google-login.dto';
+import { VerifyMfaDto } from './dto/verify-mfa.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RequestWithTenant } from '../common/middleware/tenant-context.middleware';
 
@@ -97,6 +98,60 @@ export class AuthController {
     res.clearCookie('access_token', COOKIE_BASE_OPTIONS);
     res.clearCookie('refresh_token', { ...COOKIE_BASE_OPTIONS, path: REFRESH_PATH });
     res.clearCookie('sid', { ...COOKIE_BASE_OPTIONS, path: REFRESH_PATH });
+    return { success: true };
+  }
+
+  // ============================================================
+  // MFA (TOTP)
+  // ============================================================
+
+  /**
+   * Inicia o setup de MFA: gera um secret novo (ainda nao habilitado) e
+   * retorna a otpauth:// URL para o frontend renderizar o QR code (ex.:
+   * biblioteca `qrcode` no client, ou <img src="https://api.qrserver.com/..."/>
+   * como fallback simples em dev). O secret so vale apos confirmMfaSetup().
+   */
+  @Post('mfa/setup')
+  @UseGuards(JwtAuthGuard)
+  async setupMfa(@Req() req: RequestWithTenant) {
+    return this.authService.setupMfa(req.tenantContext!.userId);
+  }
+
+  /** Confirma o setup inicial de MFA com o primeiro codigo gerado pelo app autenticador. */
+  @Post('mfa/confirm-setup')
+  @UseGuards(JwtAuthGuard)
+  async confirmMfaSetup(@Req() req: RequestWithTenant, @Body() dto: VerifyMfaDto) {
+    await this.authService.confirmMfaSetup(req.tenantContext!.userId, dto.code);
+    return { success: true, mfaEnabled: true };
+  }
+
+  /**
+   * Verificacao "step-up": usada antes de acoes sensiveis protegidas por
+   * MfaGuard, quando o claim mfa_verified da sessao atual ja expirou/nao
+   * existe. Reemite os cookies com mfa_verified=true.
+   */
+  @Post('mfa/challenge')
+  @UseGuards(JwtAuthGuard)
+  async mfaChallenge(
+    @Req() req: RequestWithTenant,
+    @Body() dto: VerifyMfaDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const ctx = req.tenantContext!;
+    const tokens = await this.authService.verifyMfaChallenge(
+      ctx.userId,
+      dto.code,
+      {
+        userId: ctx.userId,
+        tenantId: ctx.tenantId,
+        role: ctx.role,
+        isSuperAdmin: ctx.isSuperAdmin,
+        mfaVerified: false, // sobrescrito internamente para true apos validar o codigo
+      },
+      { ip: req.ip, userAgent: req.headers['user-agent'] },
+    );
+
+    this.setSessionCookies(res, tokens);
     return { success: true };
   }
 

@@ -88,6 +88,9 @@ prisma/
 - [x] Cadastro e ajuste de estoque com padrão de ledger
 - [x] Tabela `session_tokens` com hash (bcrypt) do refresh token, rotação (rotation-on-use) e revogação (`/auth/refresh`, `/auth/logout`, `/auth/logout-all`)
 - [x] Arquivos de deploy para Google Cloud (Dockerfile, cloudbuild.yaml, guia passo a passo)
+- [x] MFA (TOTP) completo: setup, confirmação e verificação step-up (`/auth/mfa/setup`, `/auth/mfa/confirm-setup`, `/auth/mfa/challenge`), secret criptografado em repouso (AES-256-GCM)
+- [x] Health check (`/health/live`, `/health/ready`) para o Cloud Run
+- [x] CI no GitHub Actions (lint, build, testes unitários e E2E de isolamento de tenant a cada push/PR)
 - [ ] Projeto GCP criado e configurado (Cloud SQL, Artifact Registry, Secret Manager — ver `README-DEPLOY.md`)
 - [ ] Cloud Armor (WAF) + Load Balancer na frente do Cloud Run
 - [ ] Integração real de OCR (Google Vision / Textract / Tesseract — decisão pendente)

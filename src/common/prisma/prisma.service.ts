@@ -1,5 +1,5 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -25,7 +25,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     isSuperAdmin: boolean,
     callback: (tx: PrismaClient) => Promise<T>,
   ): Promise<T> {
-    return this.$transaction(async (tx) => {
+    return this.$transaction(async (tx: Prisma.TransactionClient) => {
       if (tenantId) {
         // Validacao defensiva extra: tenantId SEMPRE vem do JWT ja validado,
         // mas nunca interpolamos string em SQL sem checar o formato antes,

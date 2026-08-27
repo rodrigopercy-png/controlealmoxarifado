@@ -15,6 +15,7 @@ import { CatalogoGlobalModule } from './catalogo-global/catalogo-global.module';
 import { MovimentacoesModule } from './movimentacoes/movimentacoes.module';
 import { AlertasModule } from './alertas/alertas.module';
 import { AuditModule } from './audit/audit.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { AuditModule } from './audit/audit.module';
     MovimentacoesModule,
     AlertasModule,
     AuditModule,
+    HealthModule,
   ],
   providers: [
     {
