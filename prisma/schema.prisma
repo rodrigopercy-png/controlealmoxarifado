@@ -1,0 +1,331 @@
+// ============================================================
+// Prisma Schema - ControleAlmoxarifado
+// Estrategia Multi-Tenant: banco compartilhado + RLS no Postgres
+// RLS e' aplicado via migration SQL (ver prisma/migrations),
+// pois o Prisma nao gerencia CREATE POLICY nativamente.
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------
+// PLANOS E TENANTS
+// ------------------------------------------------------------
+model Plano {
+  id             String   @id @default(uuid())
+  nome           String   @db.VarChar(50)
+  limitePecas    Int?     @map("limite_pecas")
+  limiteUsuarios Int?     @map("limite_usuarios")
+  limiteOcrMes   Int?     @map("limite_ocr_mes")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  tenants Tenant[]
+
+  @@map("planos")
+}
+
+model Tenant {
+  id          String   @id @default(uuid())
+  razaoSocial String   @map("razao_social") @db.VarChar(255)
+  cnpj        String   @unique @db.VarChar(18)
+  planoId     String?  @map("plano_id")
+  status      String   @default("ativo") @db.VarChar(20)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  plano             Plano?              @relation(fields: [planoId], references: [id])
+  userTenantRoles    UserTenantRole[]
+  pecas              Peca[]
+  movimentacoes      MovimentacaoEstoque[]
+  alertas            AlertaEstoque[]
+  auditLogs          AuditLog[]
+
+  @@map("tenants")
+}
+
+// ------------------------------------------------------------
+// USUARIOS, PAPEIS E PERMISSOES
+// ------------------------------------------------------------
+model User {
+  id           String   @id @default(uuid())
+  googleSub    String   @unique @map("google_sub") @db.VarChar(255)
+  email        String   @unique @db.VarChar(255)
+  nome         String   @db.VarChar(255)
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  mfaSecret    String?  @map("mfa_secret") @db.VarChar(255)
+  mfaEnabled   Boolean  @default(false) @map("mfa_enabled")
+  status       String   @default("ativo") @db.VarChar(20)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  userTenantRoles UserTenantRole[]
+  pecasCriadas    Peca[]                 @relation("PecaCreatedBy")
+  movimentacoes   MovimentacaoEstoque[]
+  auditLogs       AuditLog[]
+  consentimentos  ConsentimentoUsuario[]
+
+  @@map("users")
+}
+
+model Role {
+  id        String  @id @default(uuid())
+  codigo    String  @unique @db.VarChar(50) // SUPER_ADMIN, TENANT_ADMIN, USUARIO_PADRAO
+  descricao String? @db.VarChar(255)
+
+  rolePermissions RolePermission[]
+  userTenantRoles UserTenantRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id     String @id @default(uuid())
+  codigo String @unique @db.VarChar(100) // ex: peca.criar, estoque.ajustar
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id")
+  permissionId String @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id])
+  permission Permission @relation(fields: [permissionId], references: [id])
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserTenantRole {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tenantId  String   @map("tenant_id")
+  roleId    String   @map("role_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id])
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  role   Role   @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, tenantId])
+  @@map("user_tenant_roles")
+}
+
+// ------------------------------------------------------------
+// CATALOGO GLOBAL (sem RLS - dado de referencia, sem tenant_id)
+// ------------------------------------------------------------
+model CatalogoGlobalPeca {
+  id              String   @id @default(uuid())
+  nomeSugerido    String   @map("nome_sugerido") @db.VarChar(255)
+  marca           String?  @db.VarChar(100)
+  categoria       String?  @db.VarChar(100)
+  textoOcrBruto   String?  @map("texto_ocr_bruto")
+  origem          String   @default("auto_ocr") @db.VarChar(20) // auto_ocr | auto_barcode | curado_manual
+  confiancaMatch  Decimal? @map("confianca_match") @db.Decimal(3, 2)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  codigos CodigoIdentificacaoGlobal[]
+  pecas   Peca[]
+
+  @@map("catalogo_global_pecas")
+}
+
+model CodigoIdentificacaoGlobal {
+  id          String @id @default(uuid())
+  catalogoId  String @map("catalogo_id")
+  tipo        String @db.VarChar(20) // codigo_barras | sku_fabricante | sku_similar
+  valor       String @db.VarChar(100)
+
+  catalogo CatalogoGlobalPeca @relation(fields: [catalogoId], references: [id])
+
+  @@unique([tipo, valor])
+  @@map("codigos_identificacao_global")
+}
+
+// ------------------------------------------------------------
+// PECAS DO TENANT (COM RLS)
+// ------------------------------------------------------------
+model UnidadeMedida {
+  id                  String  @id @default(uuid())
+  codigo              String  @db.VarChar(10) // UN, CX, LT, KIT
+  descricao           String? @db.VarChar(50)
+  fatorConversaoBase  Decimal @default(1) @map("fator_conversao_base") @db.Decimal(10, 4)
+
+  pecas Peca[]
+
+  @@map("unidades_medida")
+}
+
+model Peca {
+  id               String   @id @default(uuid())
+  tenantId         String   @map("tenant_id")
+  catalogoId       String?  @map("catalogo_id")
+  nome             String   @db.VarChar(255)
+  descricao        String?
+  marca            String?  @db.VarChar(100)
+  categoria        String?  @db.VarChar(100)
+  unidadeMedidaId  String   @map("unidade_medida_id")
+  quantidadeAtual  Decimal  @default(0) @map("quantidade_atual") @db.Decimal(12, 2)
+  estoqueMinimo    Decimal  @default(0) @map("estoque_minimo") @db.Decimal(12, 2)
+  status           String   @default("ativo") @db.VarChar(20)
+  createdById      String   @map("created_by")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  tenant        Tenant              @relation(fields: [tenantId], references: [id])
+  catalogo      CatalogoGlobalPeca? @relation(fields: [catalogoId], references: [id])
+  unidadeMedida UnidadeMedida       @relation(fields: [unidadeMedidaId], references: [id])
+  createdBy     User                @relation("PecaCreatedBy", fields: [createdById], references: [id])
+
+  codigos          CodigoIdentificacaoTenant[]
+  compatibilidades PecaVeiculoCompatibilidade[]
+  movimentacoes    MovimentacaoEstoque[]
+  alertas          AlertaEstoque[]
+
+  @@index([tenantId])
+  @@map("pecas")
+}
+
+model CodigoIdentificacaoTenant {
+  id       String @id @default(uuid())
+  pecaId   String @map("peca_id")
+  tenantId String @map("tenant_id")
+  tipo     String @db.VarChar(20)
+  valor    String @db.VarChar(100)
+
+  peca Peca @relation(fields: [pecaId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("codigos_identificacao_tenant")
+}
+
+// ------------------------------------------------------------
+// COMPATIBILIDADE COM VEICULO (opcional)
+// ------------------------------------------------------------
+model Veiculo {
+  id        String @id @default(uuid())
+  marca     String @db.VarChar(100)
+  modelo    String @db.VarChar(100)
+  anoInicio Int?   @map("ano_inicio")
+  anoFim    Int?   @map("ano_fim")
+
+  compatibilidades PecaVeiculoCompatibilidade[]
+
+  @@map("veiculos")
+}
+
+model PecaVeiculoCompatibilidade {
+  pecaId    String @map("peca_id")
+  veiculoId String @map("veiculo_id")
+  tenantId  String @map("tenant_id")
+
+  peca    Peca    @relation(fields: [pecaId], references: [id], onDelete: Cascade)
+  veiculo Veiculo @relation(fields: [veiculoId], references: [id])
+
+  @@id([pecaId, veiculoId])
+  @@index([tenantId])
+  @@map("peca_veiculo_compatibilidade")
+}
+
+// ------------------------------------------------------------
+// MOVIMENTACAO DE ESTOQUE (append-only, auditavel)
+// ------------------------------------------------------------
+model MovimentacaoEstoque {
+  id              String   @id @default(uuid())
+  tenantId        String   @map("tenant_id")
+  pecaId          String   @map("peca_id")
+  tipo            String   @db.VarChar(20) // entrada | saida | ajuste_positivo | ajuste_negativo
+  quantidade      Decimal  @db.Decimal(12, 2)
+  saldoAnterior   Decimal  @map("saldo_anterior") @db.Decimal(12, 2)
+  saldoPosterior  Decimal  @map("saldo_posterior") @db.Decimal(12, 2)
+  motivo          String?  @db.VarChar(255)
+  usuarioId       String   @map("usuario_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant @relation(fields: [tenantId], references: [id])
+  peca    Peca   @relation(fields: [pecaId], references: [id])
+  usuario User   @relation(fields: [usuarioId], references: [id])
+
+  @@index([tenantId])
+  @@index([pecaId])
+  @@map("movimentacoes_estoque")
+}
+
+// ------------------------------------------------------------
+// ALERTAS DE ESTOQUE MINIMO
+// ------------------------------------------------------------
+model AlertaEstoque {
+  id                        String    @id @default(uuid())
+  tenantId                  String    @map("tenant_id")
+  pecaId                    String    @map("peca_id")
+  quantidadeNoMomento       Decimal   @map("quantidade_no_momento") @db.Decimal(12, 2)
+  estoqueMinimoNoMomento    Decimal   @map("estoque_minimo_no_momento") @db.Decimal(12, 2)
+  canal                     String    @db.VarChar(20) // email | in_app
+  enviadoEm                 DateTime  @default(now()) @map("enviado_em")
+  visualizadoEm              DateTime? @map("visualizado_em")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  peca   Peca   @relation(fields: [pecaId], references: [id])
+
+  @@index([tenantId])
+  @@map("alertas_estoque")
+}
+
+// ------------------------------------------------------------
+// AUDITORIA IMUTAVEL
+// ------------------------------------------------------------
+model AuditLog {
+  id         String   @id @default(uuid())
+  tenantId   String?  @map("tenant_id")
+  usuarioId  String?  @map("usuario_id")
+  acao       String   @db.VarChar(50) // CREATE | UPDATE | DELETE | VIEW | LOGIN | IMPERSONATE
+  entidade   String   @db.VarChar(100)
+  entidadeId String?  @map("entidade_id")
+  dadosAntes Json?    @map("dados_antes")
+  dadosDepois Json?   @map("dados_depois")
+  ipOrigem   String?  @map("ip_origem")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  tenant  Tenant? @relation(fields: [tenantId], references: [id])
+  usuario User?   @relation(fields: [usuarioId], references: [id])
+
+  @@index([tenantId])
+  @@index([entidade, entidadeId])
+  @@map("audit_logs")
+}
+
+// ------------------------------------------------------------
+// LGPD - CONSENTIMENTO
+// ------------------------------------------------------------
+model TermoVersao {
+  id            String   @id @default(uuid())
+  tipo          String   @db.VarChar(30) // termos_uso | politica_privacidade
+  versao        String   @db.VarChar(20)
+  conteudoUrl   String   @map("conteudo_url") @db.VarChar(500)
+  publicadoEm   DateTime @default(now()) @map("publicado_em")
+
+  consentimentos ConsentimentoUsuario[]
+
+  @@map("termos_versoes")
+}
+
+model ConsentimentoUsuario {
+  id            String   @id @default(uuid())
+  usuarioId     String   @map("usuario_id")
+  termoVersaoId String   @map("termo_versao_id")
+  aceitoEm      DateTime @default(now()) @map("aceito_em")
+  ipOrigem      String   @map("ip_origem")
+
+  usuario     User        @relation(fields: [usuarioId], references: [id])
+  termoVersao TermoVersao @relation(fields: [termoVersaoId], references: [id])
+
+  @@map("consentimentos_usuario")
+}
