@@ -67,6 +67,7 @@ src/
 ├── movimentacoes/          # Histórico de movimentações (somente leitura)
 ├── alertas/                # Alertas de estoque mínimo
 ├── audit/                  # Logs de auditoria imutáveis (LGPD)
+├── lgpd/                    # Versionamento de termos + registro de consentimento
 └── common/
     ├── guards/              # JwtAuthGuard, RolesGuard, MfaGuard
     ├── middleware/           # TenantContextMiddleware
@@ -91,6 +92,7 @@ prisma/
 - [x] MFA (TOTP) completo: setup, confirmação e verificação step-up (`/auth/mfa/setup`, `/auth/mfa/confirm-setup`, `/auth/mfa/challenge`), secret criptografado em repouso (AES-256-GCM)
 - [x] Health check (`/health/live`, `/health/ready`) para o Cloud Run
 - [x] CI no GitHub Actions (lint, build, testes unitários e E2E de isolamento de tenant a cada push/PR)
+- [x] LGPD: versionamento de termos, registro de consentimento (append-only) e `ConsentGuard` global que bloqueia acesso à API até o usuário aceitar a versão vigente
 - [ ] Projeto GCP criado e configurado (Cloud SQL, Artifact Registry, Secret Manager — ver `README-DEPLOY.md`)
 - [ ] Cloud Armor (WAF) + Load Balancer na frente do Cloud Run
 - [ ] Integração real de OCR (Google Vision / Textract / Tesseract — decisão pendente)

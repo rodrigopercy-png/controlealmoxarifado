@@ -16,6 +16,8 @@ import { MovimentacoesModule } from './movimentacoes/movimentacoes.module';
 import { AlertasModule } from './alertas/alertas.module';
 import { AuditModule } from './audit/audit.module';
 import { HealthModule } from './health/health.module';
+import { LgpdModule } from './lgpd/lgpd.module';
+import { ConsentGuard } from './lgpd/consent.guard';
 
 @Module({
   imports: [
@@ -40,11 +42,16 @@ import { HealthModule } from './health/health.module';
     AlertasModule,
     AuditModule,
     HealthModule,
+    LgpdModule,
   ],
   providers: [
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: ConsentGuard,
     },
   ],
 })

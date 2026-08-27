@@ -13,6 +13,7 @@ import { GoogleLoginDto } from './dto/google-login.dto';
 import { VerifyMfaDto } from './dto/verify-mfa.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RequestWithTenant } from '../common/middleware/tenant-context.middleware';
+import { SkipConsentCheck } from '../common/decorators/skip-consent-check.decorator';
 
 const COOKIE_BASE_OPTIONS = {
   httpOnly: true, // impede leitura via JavaScript (mitiga XSS)
@@ -25,6 +26,7 @@ const COOKIE_BASE_OPTIONS = {
 const REFRESH_PATH = '/api/auth/refresh';
 
 @Controller('auth')
+@SkipConsentCheck()
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 

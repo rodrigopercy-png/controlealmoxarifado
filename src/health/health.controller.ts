@@ -1,7 +1,9 @@
 import { Controller, Get, HttpCode, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
+import { SkipConsentCheck } from '../common/decorators/skip-consent-check.decorator';
 
 @Controller('health')
+@SkipConsentCheck()
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}
 
